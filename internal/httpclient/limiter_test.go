@@ -78,3 +78,31 @@ func TestHostLimiterFailsFastOnSpentQuota(t *testing.T) {
 		t.Errorf("server saw %d requests, want 1 before failing fast", requests)
 	}
 }
+
+func TestHostLimiterStopsAtTheReserve(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("x-ratelimit-remaining", "50")
+		w.Header().Set("x-ratelimit-reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+	}))
+	defer server.Close()
+
+	cfg := DefaultConfig()
+	cfg.Reserve = 100
+	client := New(cfg)
+
+	resp, err := client.Get(server.URL)
+	if err != nil {
+		t.Fatalf("first Get: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	var limit *RateLimitError
+	if _, err = client.Get(server.URL); err == nil || !errors.As(err, &limit) {
+		t.Fatalf("second Get err = %v, want a RateLimitError once the quota is at the reserve", err)
+	}
+	if requests != 1 {
+		t.Errorf("server saw %d requests, want 1", requests)
+	}
+}

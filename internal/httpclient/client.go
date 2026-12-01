@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 )
@@ -15,7 +16,18 @@ type Config struct {
 	MaxDelay        time.Duration
 	Timeout         time.Duration
 	HostConcurrency int
+	// Reserve is how many calls a host's quota keeps for other users of the
+	// same token: requests stop once a response reports this many or fewer
+	// remaining.
+	Reserve int
+	// CacheDir holds GitHub API responses between runs, empty keeping them
+	// for one run only.
+	CacheDir string
 }
+
+// DefaultReserve is the quota left unspent unless DONERAM_GITHUB_RESERVE
+// says otherwise.
+const DefaultReserve = 100
 
 func DefaultConfig() Config {
 	return Config{
@@ -24,7 +36,16 @@ func DefaultConfig() Config {
 		MaxDelay:        30 * time.Second,
 		Timeout:         30 * time.Second,
 		HostConcurrency: DefaultHostConcurrency,
+		Reserve:         reserveFromEnv(),
+		CacheDir:        defaultCacheDir(),
 	}
+}
+
+func reserveFromEnv() int {
+	if n, err := strconv.Atoi(os.Getenv("DONERAM_GITHUB_RESERVE")); err == nil && n >= 0 {
+		return n
+	}
+	return DefaultReserve
 }
 
 type retryTransport struct {
@@ -158,7 +179,7 @@ func New(cfg Config) *http.Client {
 	return &http.Client{
 		Timeout: cfg.Timeout,
 		Transport: &retryTransport{
-			transport:  newHostLimiter(http.DefaultTransport, cfg.HostConcurrency),
+			transport:  newHostLimiter(newCacheTransport(http.DefaultTransport, cfg.CacheDir), cfg.HostConcurrency, cfg.Reserve),
 			maxRetries: cfg.MaxRetries,
 			baseDelay:  cfg.BaseDelay,
 			maxDelay:   cfg.MaxDelay,

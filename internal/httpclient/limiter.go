@@ -13,24 +13,26 @@ import (
 const DefaultHostConcurrency = 4
 
 // hostLimiter paces requests per host and fails fast once a host reports its
-// quota spent, since a GitHub window resets on the hour and no backoff inside
+// quota down to the reserve left for other callers of the same token, since a GitHub window resets on the hour and no backoff inside
 // one run outlasts it.
 type hostLimiter struct {
 	transport http.RoundTripper
 	limit     int
+	reserve   int
 
 	mu        sync.Mutex
 	slots     map[string]chan struct{}
 	exhausted map[string]time.Time
 }
 
-func newHostLimiter(transport http.RoundTripper, limit int) *hostLimiter {
+func newHostLimiter(transport http.RoundTripper, limit, reserve int) *hostLimiter {
 	if limit < 1 {
 		limit = DefaultHostConcurrency
 	}
 	return &hostLimiter{
 		transport: transport,
 		limit:     limit,
+		reserve:   reserve,
 		slots:     make(map[string]chan struct{}),
 		exhausted: make(map[string]time.Time),
 	}
@@ -56,7 +58,7 @@ func (l *hostLimiter) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 
-	reset, spent := quotaSpent(resp)
+	reset, spent := quotaSpent(resp, l.reserve)
 	if !spent {
 		return resp, nil
 	}
@@ -106,9 +108,9 @@ func quotaError(host string, status int, retryAfter time.Duration) error {
 	return fmt.Errorf("%s: %w", host, err)
 }
 
-func quotaSpent(resp *http.Response) (time.Time, bool) {
+func quotaSpent(resp *http.Response, reserve int) (time.Time, bool) {
 	remaining, err := strconv.Atoi(resp.Header.Get("x-ratelimit-remaining"))
-	if err != nil || remaining > 0 {
+	if err != nil || remaining > reserve {
 		return time.Time{}, false
 	}
 	epoch, err := strconv.ParseInt(resp.Header.Get("x-ratelimit-reset"), 10, 64)
