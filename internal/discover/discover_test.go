@@ -3,6 +3,7 @@ package discover
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kyleking/doneram/internal/engine"
@@ -104,5 +105,42 @@ func TestMergeDropsCoveredAndIgnored(t *testing.T) {
 	}
 	if len(tools) != 2 || tools[0] != "checkout" || tools[1] != "actions/setup-go" {
 		t.Errorf("merged tools = %v, want [checkout actions/setup-go]", tools)
+	}
+}
+
+func TestSitesMoveTheDoneramVersionInputWithItsRef(t *testing.T) {
+	dir := t.TempDir()
+	file := write(t, dir, ".github/workflows/freshness.yml", `jobs:
+  a:
+    steps:
+      - uses: kyleking/doneram@`+sha+` # v3.1.0
+        with:
+          version: v0.6.1
+`)
+
+	sites, err := Sites(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sites) != 2 {
+		t.Fatalf("sites = %d, want the ref and the version input", len(sites))
+	}
+	for _, s := range sites {
+		matches, err := locator.Find(s.Locator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := locator.CheckExpect(s.Locator, matches); err != nil {
+			t.Errorf("%s: %v", s.Locator.Resolver, err)
+		}
+	}
+
+	input := sites[1].Locator
+	if n, err := locator.Patch(file, input.Pattern, "3.1.1"); err != nil || n != 1 {
+		t.Fatalf("Patch = %d, %v", n, err)
+	}
+	got, _ := os.ReadFile(file)
+	if want := "# v3.1.0\n        with:\n          version: v3.1.1\n"; !strings.Contains(string(got), want) {
+		t.Errorf("file = %s, want only the input moved", got)
 	}
 }

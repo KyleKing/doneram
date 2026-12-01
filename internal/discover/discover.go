@@ -93,7 +93,39 @@ func actionSites(baseDir string) ([]engine.Site, error) {
 			})
 		}
 	}
-	return out, nil
+	return append(out, inputSites(files)...), nil
+}
+
+// doneramInput matches the `version` input of this repo's own action, which
+// installs the release it names and so has to equal the tag of the ref.
+var doneramInput = regexp.MustCompile(`(?m)^[ \t]*(?:-[ \t]+)?uses:[ \t]*kyleking/doneram@[0-9a-f]{40} # v?\d[\w.]*\n[ \t]*with:[ \t]*\n[ \t]*version:[ \t]*v([\d.]+)`)
+
+// inputSites moves a pinned action's version input with its ref: one
+// release names both.
+func inputSites(files []string) []engine.Site {
+	var out []engine.Site
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		n := len(doneramInput.FindAllIndex(content, -1))
+		if n == 0 {
+			continue
+		}
+		out = append(out, engine.Site{
+			Tool:         "kyleking/doneram",
+			ResolverName: "kyleking/doneram",
+			Locator: locator.Locator{
+				Glob:     file,
+				Pattern:  doneramInput.String(),
+				Resolver: "github-release",
+				Expect:   n,
+				Window:   3,
+			},
+		})
+	}
+	return out
 }
 
 // ActionPattern is the locator pattern for every SHA-pinned use of repo,
