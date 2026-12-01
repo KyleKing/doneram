@@ -1,3 +1,17 @@
+## v3.2.0 (2026-12-01)
+
+### Feat
+
+- **cli**: relock mise.lock after a mise tool bump and report why it cannot
+- **httpclient**: cache GitHub responses by ETag and stop at a quota reserve
+
+### Fix
+
+- **cli**: read the base pin through symlinked temp paths in explain
+- **discover**: move the doneram action's version input with its ref
+- **resolver**: report the release --min-age withheld beside an up to date verdict
+- **cli**: fail the run when a template's files cannot be listed and name each failure
+
 ## v3.1.1 (2026-11-29)
 
 ### Fix
