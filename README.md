@@ -151,6 +151,10 @@ trustTemplates = new { "gh:acme/shared-template" }
 Any other template whose update needs tasks fails, and the report gives
 the command to run by hand.
 
+A template whose files cannot be listed (a rate limit, a network failure)
+fails the run, since guessing that it owns nothing would patch files it
+maintains.
+
 In the template repository itself, declare the pins in its `.jinja`
 sources with an `afterPatch` that re-renders, so the weekly PR there is
 the one place a version moves. Each project's own weekly run then proposes
@@ -247,6 +251,17 @@ in effect, custom or default.
 regenerates the rendered output, so a pin and its snapshots never diverge.
 
 `../my_go_template/.doneram.pkl` is the worked example.
+
+## GitHub API budget
+
+GitHub REST responses are cached by ETag in `os.UserCacheDir()/doneram/http`.
+A revalidation that returns 304 does not count against the hourly quota, and
+a URL asked twice in one run is fetched once. Requests stop with a rate limit
+error once the quota reports `DONERAM_GITHUB_RESERVE` calls or fewer left
+(default 100), so a shared token keeps room for its other users.
+
+When `--min-age` withholds a release, the report says which one and when it
+is offered, so an up to date verdict is not mistaken for a final answer.
 
 ## Resolvers
 
