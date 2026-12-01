@@ -222,7 +222,13 @@ func valueAt(ctx context.Context, dir, sha string, l locator.Locator) string {
 		return ""
 	}
 	for _, f := range files {
-		abs, _ := filepath.Abs(f)
+		abs, err := filepath.Abs(f)
+		if err == nil {
+			abs, err = filepath.EvalSymlinks(abs)
+		}
+		if err != nil {
+			continue
+		}
 		rel, err := filepath.Rel(top, abs)
 		if err != nil {
 			continue
