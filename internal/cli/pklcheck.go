@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kyleking/doneram/internal/actionrisk"
@@ -212,6 +213,35 @@ func (r report) printf(format string, a ...any) {
 	_, _ = fmt.Fprintf(r.w, format, a...)
 }
 
+// failureLog passes the commentary through and keeps each line that reports
+// a failure, so the final error names what failed and why.
+type failureLog struct {
+	w     io.Writer
+	mu    sync.Mutex
+	lines []string
+}
+
+func (f *failureLog) Write(p []byte) (int, error) {
+	f.mu.Lock()
+	for _, line := range strings.Split(string(p), "\n") {
+		if strings.HasPrefix(line, "✗ ") || strings.HasPrefix(line, "? ") {
+			f.lines = append(f.lines, line)
+		}
+	}
+	f.mu.Unlock()
+	return f.w.Write(p)
+}
+
+func (f *failureLog) list() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var b strings.Builder
+	for _, line := range f.lines {
+		b.WriteString("\n  " + line)
+	}
+	return b.String()
+}
+
 func (r pklRun) out() report {
 	if r.log != nil {
 		return report{r.log}
@@ -226,7 +256,8 @@ func runCheckPkl(ctx context.Context, run pklRun) error {
 	path := run.path
 	apply := run.apply
 	outputPath := run.output
-	out := run.out()
+	failures := &failureLog{w: run.out().w}
+	out := report{failures}
 	cfg := &config.Config{}
 	baseDir := "."
 	if run.dir != "" {
@@ -257,7 +288,9 @@ func runCheckPkl(ctx context.Context, run pklRun) error {
 		if src == nil {
 			src = copier.GitHubSource{Client: httpclient.New(httpclient.DefaultConfig())}
 		}
-		owned = templateOwnership(ctx, out, baseDir, src)
+		if owned, err = templateOwnership(ctx, baseDir, src); err != nil {
+			return &ExitError{Code: ExitUnresolved, Err: err}
+		}
 	}
 
 	var hardened []pklHardenSummary
@@ -598,8 +631,8 @@ func runCheckPkl(ctx context.Context, run pklRun) error {
 			code = ExitMismatch
 		}
 		return exitf(code,
-			"%d of %d site(s) failed: %d match-count, %d unresolved, %d patch",
-			failed, len(results), mismatches, unresolved, patchFailures,
+			"%d failure(s) across %d site(s): %d match-count, %d unresolved, %d patch%s",
+			failed, len(results), mismatches, unresolved, patchFailures, failures.list(),
 		)
 	}
 

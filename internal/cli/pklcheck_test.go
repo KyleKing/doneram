@@ -61,8 +61,8 @@ func TestRunCheckPklFailsOnUnresolvedSite(t *testing.T) {
 	if err == nil {
 		t.Fatal("check: want an error when a site cannot resolve")
 	}
-	if !strings.Contains(err.Error(), "1 unresolved") {
-		t.Fatalf("check: got %v, want an unresolved-site count", err)
+	if !strings.Contains(err.Error(), "1 unresolved") || !strings.Contains(err.Error(), "? jq") {
+		t.Fatalf("check: got %v, want an unresolved count naming the site", err)
 	}
 }
 

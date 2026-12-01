@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,7 +45,10 @@ func TestTemplateOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	owned := templateOwnership(context.Background(), report{io.Discard}, dir, stubSource{})
+	owned, err := templateOwnership(context.Background(), dir, stubSource{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(owned) != 1 {
 		t.Fatalf("owned = %v, want only the workflow", owned)
 	}
@@ -112,5 +116,41 @@ func TestRunCheckPklCopierTemplate(t *testing.T) {
 	}
 	if !summary.HasUpgrades || len(summary.Templates) != 1 || !strings.Contains(summary.Body, "Template updates") {
 		t.Errorf("summary = %+v", summary)
+	}
+}
+
+type failingSource struct{}
+
+func (failingSource) Files(context.Context, copier.Template) ([]string, []byte, error) {
+	return nil, nil, errors.New("rate limited")
+}
+
+func TestRunCheckPklFailsWhenTemplateFilesCannotBeListed(t *testing.T) {
+	t.Setenv("GITHUB_OUTPUT", "")
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, ".doneram.pkl")
+	workflow := filepath.Join(dir, ".github", "workflows", "ci.yml")
+	pin := "uses: actions/checkout@" + strings.Repeat("a", 40) + " # v1.0.0\n"
+	for path, body := range map[string]string{
+		cfg: "tools {}\n",
+		filepath.Join(dir, ".copier-answers.yml"): "_commit: v1.2.0\n_src_path: gh:o/tmpl\n",
+		workflow: pin,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := runCheckPkl(context.Background(), pklRun{path: cfg, apply: true, format: "json", workers: 1, templateSource: failingSource{}})
+
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != ExitUnresolved || !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("err = %v, want an unresolved exit naming the cause", err)
+	}
+	if got, _ := os.ReadFile(workflow); string(got) != pin {
+		t.Errorf("workflow was patched: %s", got)
 	}
 }

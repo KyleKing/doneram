@@ -53,6 +53,7 @@ func checkTemplates(ctx context.Context, out report, baseDir string, apply bool,
 		latest, err := releases.Resolve(ctx, t.Repo, parser.ParsePattern("#.#.#"))
 		if err != nil {
 			out.printf("? copier template %s: %v\n", t.Repo, err)
+			failures++
 			continue
 		}
 		if latest == "" {
@@ -118,24 +119,22 @@ func writeTemplateSection(body *strings.Builder, items []pklTemplateSummary) {
 // this project, by absolute path, to the template's source. Pins in those
 // files are the template's to bump: a release of the template carries
 // them to every project at once, and `copier update` brings them here.
-// A template that cannot be listed owns nothing, so its files are checked
-// like the project's own.
-func templateOwnership(ctx context.Context, out report, baseDir string, src copier.Source) map[string]string {
+// A template that cannot be listed fails the run: guessing that it owns
+// nothing would patch files the template maintains.
+func templateOwnership(ctx context.Context, baseDir string, src copier.Source) (map[string]string, error) {
 	templates, err := copier.Scan(baseDir)
 	if err != nil || len(templates) == 0 {
-		return nil
+		return nil, nil
 	}
 	owned := map[string]string{}
 	for _, t := range templates {
 		files, settings, err := src.Files(ctx, t)
 		if err != nil {
-			out.printf("? copier template %s: %v; its files are checked here\n", t.Source, err)
-			continue
+			return nil, fmt.Errorf("listing files of copier template %s: %w", t.Source, err)
 		}
 		s, err := copier.ParseSettings(settings)
 		if err != nil {
-			out.printf("? copier template %s: parsing copier.yml: %v\n", t.Source, err)
-			continue
+			return nil, fmt.Errorf("parsing copier.yml of template %s: %w", t.Source, err)
 		}
 		root := filepath.Dir(t.AnswersFile)
 		for _, rel := range copier.Owned(files, s, filepath.Base(t.AnswersFile)) {
@@ -148,7 +147,7 @@ func templateOwnership(ctx context.Context, out report, baseDir string, src copi
 			}
 		}
 	}
-	return owned
+	return owned, nil
 }
 
 // ownedBy returns the template that maintains file, if any.
