@@ -776,6 +776,8 @@ func siteHeadline(result engine.SiteResult) string {
 		return fmt.Sprintf("· %s: held at %s, every newer release is inside --min-age", result.Site.Tool, result.Matches[0].Value)
 	case len(result.Matches) > 0 && result.Latest != result.Matches[0].Value:
 		return fmt.Sprintf("→ %s: %s -> %s", result.Site.Tool, result.Matches[0].Value, result.Latest)
+	case result.Held != "":
+		return fmt.Sprintf("✓ %s: up to date (%s), but %s", result.Site.Tool, result.Latest, result.Held)
 	default:
 		return fmt.Sprintf("✓ %s: up to date (%s)", result.Site.Tool, result.Latest)
 	}

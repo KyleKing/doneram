@@ -88,6 +88,9 @@ type SiteResult struct {
 	// (yanked on PyPI or crates.io, deprecated on npm), holding the reason
 	// the registry gives, or "yanked" when it gives none.
 	Yanked string
+	// Held names the newest release --min-age withheld, so an answer that
+	// would change once it ages in does not read as final.
+	Held string
 }
 
 // ResolverLookup returns the resolver for a locator's Resolver kind, or
@@ -221,6 +224,7 @@ func (r *siteRunner) site(ctx context.Context, s Site) SiteResult {
 	if len(matches) > 0 {
 		current = matches[0].Value
 	}
+	result.Held = resolver.HeldFor(ctx, s.resolverName())
 	r.checkYanked(ctx, res, key, current, &result)
 	// Moving backwards is right only off a withdrawn version: the newest
 	// release still standing is then the one to pin.

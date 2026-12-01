@@ -97,6 +97,7 @@ func (r *NPMResolver) Resolve(ctx context.Context, pkg string, pattern *parser.V
 		}
 		if at, ok := data.Time[versions[i]]; ok && !cutoff.IsZero() && at.After(cutoff) {
 			logger.Info("release held by cooldown", "resolver", "npm", "package", pkg, "version", versions[i], "published", at)
+			noteHold(ctx, pkg, versions[i], at)
 			continue
 		}
 		if _, deprecated := data.Versions[versions[i]].deprecation(); deprecated {

@@ -89,6 +89,7 @@ func (r *GitHubReleaseResolver) latestMatchingRelease(ctx context.Context, repo 
 	best, bestTag, ok := bestRelease(releases, pattern, cutoff)
 	if held, isHeld := heldByCooldown(releases, pattern, cutoff); isHeld {
 		logger.Info("release held by cooldown", "resolver", "github-release", "repo", repo, "version", held.TagName, "published", held.PublishedAt)
+		noteHold(ctx, repo, held.TagName, held.PublishedAt)
 		// Nothing older than the window exists, and /tags would hand back
 		// the very release the cooldown is holding.
 		if !ok {

@@ -26,12 +26,16 @@ func TestResolveHoldsBackAFreshRelease(t *testing.T) {
 
 	res := NewGitHubReleaseResolverWithBaseURL(server.Client(), server.URL)
 
-	got, err := res.Resolve(ContextWithCooldown(context.Background(), DefaultCooldown), "owner/repo", parser.ParsePattern("#.#.#"))
+	ctx := ContextWithCooldown(context.Background(), DefaultCooldown)
+	got, err := res.Resolve(ctx, "owner/repo", parser.ParsePattern("#.#.#"))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
 	if got != "2.0.0" {
 		t.Errorf("Resolve = %q, want 2.0.0 held back from the two-hour-old release", got)
+	}
+	if held := HeldFor(ctx, "owner/repo"); !strings.HasPrefix(held, "v2.1.0 is offered from ") {
+		t.Errorf("HeldFor = %q, want the withheld release and when it is offered", held)
 	}
 
 	got, err = res.Resolve(context.Background(), "owner/repo", parser.ParsePattern("#.#.#"))

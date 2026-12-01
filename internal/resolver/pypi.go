@@ -102,6 +102,7 @@ func (r *PyPIResolver) Resolve(ctx context.Context, pkg string, pattern *parser.
 			if at := pypiUploaded(data.Releases[versions[i]]); !at.IsZero() && at.After(cutoff) {
 				if pattern.Matches(versions[i]) {
 					logger.Info("release held by cooldown", "resolver", "pypi", "package", pkg, "version", versions[i], "published", at)
+					noteHold(ctx, pkg, versions[i], at)
 				}
 				continue
 			}
