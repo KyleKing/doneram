@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -161,4 +162,32 @@ func writeLockSection(body *strings.Builder, findings []pklLockSummary) {
 		}
 		fmt.Fprintf(body, "| `%s` | `%s` | `%s` | `%s` | %s |\n", r.File, r.Package, r.Current, r.Fixed, strings.Join(ids, ", "))
 	}
+}
+
+// relockMise refreshes a mise.lock beside each mise.toml whose tools moved.
+func relockMise(ctx context.Context, out report, bumps map[string][]string) (failures int) {
+	for dir, tools := range bumps {
+		if _, err := os.Stat(filepath.Join(dir, "mise.lock")); err != nil {
+			continue
+		}
+		cmd := exec.CommandContext(ctx, "mise", append([]string{"lock"}, tools...)...)
+		cmd.Dir = dir
+		if res, err := cmd.CombinedOutput(); err != nil {
+			out.printf("✗ mise lock %s in %s: %s\n  mise keeps the old entry for a platform the new version has no build for; `mise lock --platform <list>` without that platform replaces it\n",
+				strings.Join(tools, " "), dir, miseError(string(res), err))
+			failures++
+			continue
+		}
+		out.printf("  relocked %s in %s\n", strings.Join(tools, " "), dir)
+	}
+	return failures
+}
+
+func miseError(output string, err error) string {
+	for _, line := range strings.Split(output, "\n") {
+		if _, msg, ok := strings.Cut(line, "mise ERROR "); ok {
+			return msg
+		}
+	}
+	return err.Error()
 }

@@ -249,3 +249,34 @@ func TestBehindSiteIsReportedAndNeverPatched(t *testing.T) {
 		t.Errorf("summary = %+v, want behind 0.5.1 with no latest or compare link", summary)
 	}
 }
+
+func TestUpdateReportsAMiseLockThatCannotMove(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	config := `discover = false
+class Site { file: String; pattern: String; expect: Int(this > 0) = 1 }
+class Tool { resolver: String = "mise"; resolverName: String?; sites: Listing<Site> }
+tools: Mapping<String, Tool> = new {
+  ["pkl"] = new { sites = new { new Site { file = "mise.toml"; pattern = #"pkl = "([\d.]+)""# } } }
+}
+`
+	for name, body := range map[string]string{".doneram.pkl": config, "mise.toml": "[tools]\npkl = \"0.32.1\"\n", "mise.lock": ""} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = lock ] || { echo 0.33.1; exit 0; }\necho 'mise ERROR failed to resolve pkl@0.33.1 for macos-x64; refusing to replace locked version(s) 0.32.1' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	err := runApp(t, "update", "--min-age", "0")
+	if err == nil || !strings.Contains(err.Error(), "✗ mise lock pkl") || !strings.Contains(err.Error(), "refusing to replace locked version(s) 0.32.1") {
+		t.Fatalf("update: got %v, want the failure to name the lock and carry mise's own refusal", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "mise.toml")); !strings.Contains(string(got), "0.33.1") {
+		t.Errorf("mise.toml = %s, want the bump applied", got)
+	}
+}

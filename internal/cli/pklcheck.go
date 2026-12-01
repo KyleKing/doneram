@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -389,6 +391,7 @@ func runCheckPkl(ctx context.Context, run pklRun) error {
 	}
 	now := time.Now()
 
+	miseBumps := map[string][]string{}
 	var mismatches, unresolved, patchFailures int
 	var patchedAny bool
 	summary := pklSummary{Results: make([]pklSiteSummary, 0, len(results))}
@@ -483,6 +486,12 @@ func runCheckPkl(ctx context.Context, run pklRun) error {
 			} else {
 				out.printf("  patched %d site(s) for %s\n", count, result.Site.Tool)
 				siteSummary.Updated = true
+				if result.Site.Locator.Resolver == "mise" {
+					dir, tool := filepath.Dir(result.Matches[0].File), cmp.Or(result.Site.ResolverName, result.Site.Tool)
+					if !slices.Contains(miseBumps[dir], tool) {
+						miseBumps[dir] = append(miseBumps[dir], tool)
+					}
+				}
 				patchedAny = true
 			}
 		}
@@ -498,6 +507,7 @@ func runCheckPkl(ctx context.Context, run pklRun) error {
 
 	reportLockFindings(out, locks)
 	if apply {
+		patchFailures += relockMise(ctx, out, miseBumps)
 		if n := applyLockFixes(ctx, out, locks); n > 0 {
 			patchFailures += n
 		}
