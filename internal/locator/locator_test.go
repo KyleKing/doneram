@@ -162,6 +162,27 @@ func TestPatchRewritesEveryOccurrence(t *testing.T) {
 	}
 }
 
+func TestPatchRewritesLineAnchoredPin(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "mise.toml", "[tools]\nhk = \"1.0.0\"\nstylua = \"2.5.2\"\n[env]\nstylua = \"2.5.2\"\n")
+
+	count, err := Patch(path, `^stylua = "([\d.]+)"`, "2.6.0")
+	if err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("count = %d, want 2", count)
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if got := string(content); got != "[tools]\nhk = \"1.0.0\"\nstylua = \"2.6.0\"\n[env]\nstylua = \"2.6.0\"\n" {
+		t.Errorf("content = %q", got)
+	}
+}
+
 func TestPatchRewritesAcrossLines(t *testing.T) {
 	dir := t.TempDir()
 	content := "  - repo: https://github.com/pre-commit/pre-commit-hooks\n" +

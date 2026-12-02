@@ -9,7 +9,7 @@ import (
 // newValue, leaving the rest of each match untouched, and returns how many
 // occurrences it patched.
 func Patch(file, pattern, newValue string) (int, error) {
-	re, err := compileSingleCapture(pattern)
+	re, err := compileSingleCapture("(?m)" + pattern)
 	if err != nil {
 		return 0, err
 	}
