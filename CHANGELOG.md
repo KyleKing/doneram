@@ -1,3 +1,9 @@
+## v3.2.2 (2026-12-02)
+
+### Fix
+
+- **locator**: patch line-anchored pins that Find matches per line
+
 ## v3.2.1 (2026-12-02)
 
 ### Fix
