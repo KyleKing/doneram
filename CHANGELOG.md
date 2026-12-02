@@ -1,3 +1,9 @@
+## v3.2.1 (2026-12-02)
+
+### Fix
+
+- **goreleaser**: clear only the quarantine attribute in the Homebrew cask
+
 ## v3.2.0 (2026-12-01)
 
 ### Feat
