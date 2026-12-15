@@ -1,3 +1,9 @@
+## v3.2.4 (2026-12-15)
+
+### Fix
+
+- **manifest**: run Go upgrades under the toolchain the go directive names
+
 ## v3.2.3 (2026-12-15)
 
 ### Fix
