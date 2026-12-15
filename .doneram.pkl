@@ -8,8 +8,8 @@
 // run. A pattern that silently stops matching is how a pin goes stale
 // unnoticed.
 
-amends "package://github.com/kyleking/doneram/releases/download/v0.6.1/doneram@0.6.1#/Config.pkl"
-import "package://github.com/kyleking/doneram/releases/download/v0.6.1/doneram@0.6.1#/Config.pkl"
+amends "package://github.com/kyleking/doneram/releases/download/v3.2.3/doneram@3.2.3#/Config.pkl"
+import "package://github.com/kyleking/doneram/releases/download/v3.2.3/doneram@3.2.3#/Config.pkl"
 
 local ciYml = ".github/workflows/ci.yml"
 local bumpYml = ".github/workflows/bump_version.yml"
@@ -32,7 +32,7 @@ tools = new {
     sites = new {
       actionPin("actions/checkout", ciYml, 2)
       actionPin("actions/checkout", bumpYml, 1)
-      actionPin("actions/checkout", freshnessYml, 1)
+      actionPin("actions/checkout", freshnessYml, 2)
     }
   }
   ["commitizen-action"] = new {
@@ -98,7 +98,7 @@ tools = new {
     sites = new {
       actionPin("jdx/mise-action", ciYml, 1)
       actionPin("jdx/mise-action", bumpYml, 1)
-      actionPin("jdx/mise-action", freshnessYml, 1)
+      actionPin("jdx/mise-action", freshnessYml, 2)
     }
   }
   ["pkl"] = new {
@@ -115,7 +115,7 @@ tools = new {
     sites = new {
       actionPin("actions/setup-go", ciYml, 2)
       actionPin("actions/setup-go", bumpYml, 1)
-      actionPin("actions/setup-go", freshnessYml, 1)
+      actionPin("actions/setup-go", freshnessYml, 2)
     }
   }
   ["upload-artifact"] = new {

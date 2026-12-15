@@ -3,7 +3,7 @@ name: Freshness
 
 "on":
   schedule:
-    - cron: "0 9 * * 1"
+    - cron: "0 9 1 * *"
   workflow_dispatch: {}
 
 permissions:
@@ -101,6 +101,5 @@ jobs:
           token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           branch: doneram/${{ matrix.group }}
           draft: true
-          delete-branch: true
           title: ${{ steps.check.outputs.title }}
           body: ${{ steps.check.outputs.body }}
