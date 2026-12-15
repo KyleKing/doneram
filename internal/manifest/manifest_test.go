@@ -465,6 +465,20 @@ func TestUpgradeGoHoldsBackModulesNeedingNewerGo(t *testing.T) {
 	}
 }
 
+func TestUpgradeGoRunsUnderTheDirectivesToolchain(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/m\n\ngo 1.26.7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeRunner{}
+	if _, _, err := Upgrade(context.Background(), f.run, Project{Tool: Go, Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "env GOTOOLCHAIN=go1.26.7 go get -u ./..."; f.calls[0] != want {
+		t.Errorf("first call = %q, want %q", f.calls[0], want)
+	}
+}
+
 func TestUpgradeGoFailsWithoutToolchainHint(t *testing.T) {
 	f := &fakeRunner{answer: func(string) (string, error) { return "network down", errors.New("exit status 1") }}
 	if _, _, err := Upgrade(context.Background(), f.run, Project{Tool: Go}); err == nil {

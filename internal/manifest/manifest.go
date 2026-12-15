@@ -209,10 +209,25 @@ type Held struct {
 // goUpdates is the module@version list of every module with a newer release.
 var goUpdates = []string{"go", "list", "-m", "-u", "-f", "{{if and .Update (not .Main)}}{{.Path}}@{{.Update.Version}}{{end}}", "all"}
 
-// goGetLocal pins the toolchain, so a dependency that demands a newer Go
-// fails instead of switching toolchains and raising the go directive.
-func goGetLocal(targets []string) []string {
-	return append([]string{"env", "GOTOOLCHAIN=local", "go", "get"}, targets...)
+var goDirective = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+\.\d+)\s*$`)
+
+// goToolchain names the toolchain a `go get` runs under: the one the go
+// directive names, so a dependency that demands a newer Go fails instead of
+// switching toolchains and raising the directive. A directive with no patch
+// level, or none, runs under the local toolchain.
+func goToolchain(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return "local"
+	}
+	if m := goDirective.FindSubmatch(data); m != nil {
+		return "go" + string(m[1])
+	}
+	return "local"
+}
+
+func goGet(toolchain string, targets []string) []string {
+	return append([]string{"env", "GOTOOLCHAIN=" + toolchain, "go", "get"}, targets...)
 }
 
 // Upgrade moves every locked dependency to the newest release its declared
@@ -220,20 +235,21 @@ func goGetLocal(targets []string) []string {
 // modules come back as raises.
 //
 // A runtime move is a migration, not an update, so Go never raises the go
-// directive: a module whose newest release needs a newer Go is held back
+// directive and runs under the toolchain it names: a module whose newest release needs a newer Go is held back
 // and returned, and every other module still moves.
 func Upgrade(ctx context.Context, run Runner, p Project) ([]Raise, []Held, error) {
 	if p.Tool != Go {
 		_, err := run(ctx, p.Dir, p.UpgradeCommand())
 		return nil, nil, err
 	}
-	out, err := run(ctx, p.Dir, goGetLocal([]string{"-u", "./..."}))
+	toolchain := goToolchain(p.Dir)
+	out, err := run(ctx, p.Dir, goGet(toolchain, []string{"-u", "./..."}))
 	var held []Held
 	if err != nil {
 		if len(goRequires.FindAllStringSubmatch(out+err.Error(), -1)) == 0 {
 			return nil, nil, err
 		}
-		if out, held, err = upgradeGoExcluding(ctx, run, p, out+err.Error()); err != nil {
+		if out, held, err = upgradeGoExcluding(ctx, run, p, toolchain, out+err.Error()); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -249,7 +265,7 @@ func Upgrade(ctx context.Context, run Runner, p Project) ([]Raise, []Held, error
 
 // upgradeGoExcluding retries with explicit module@version targets, dropping
 // each module a failure names as needing a newer Go, until `go get` passes.
-func upgradeGoExcluding(ctx context.Context, run Runner, p Project, failure string) (string, []Held, error) {
+func upgradeGoExcluding(ctx context.Context, run Runner, p Project, toolchain, failure string) (string, []Held, error) {
 	listed, err := run(ctx, p.Dir, goUpdates)
 	if err != nil {
 		return "", nil, err
@@ -285,7 +301,7 @@ func upgradeGoExcluding(ctx context.Context, run Runner, p Project, failure stri
 		for i, name := range names {
 			argv[i] = name + "@" + targets[name]
 		}
-		out, err := run(ctx, p.Dir, goGetLocal(argv))
+		out, err := run(ctx, p.Dir, goGet(toolchain, argv))
 		if err == nil {
 			return out, held, nil
 		}
