@@ -537,9 +537,10 @@ and `go.mod`.
 
 1. The package manager upgrades the lock within the declared ranges (`uv
    lock --upgrade`, `npm update --package-lock-only`, `pnpm update
-   --lockfile-only`, `go get -u ./...` then `go mod tidy`). When a Go
-   module needs a newer toolchain, `go get go@X` raises the `go` directive
-   and the upgrade is retried once.
+   --lockfile-only`, `go get -u ./...` then `go mod tidy`). Go runs with
+   `GOTOOLCHAIN=local` and never raises the `go` directive: a module whose
+   newest release needs a newer Go is held at its current release and listed
+   in the PR, and every other module still moves.
 2. Each declared floor is raised to the version now locked: `>=X` in
    `[project] dependencies`, `[project.optional-dependencies]`, and
    `[dependency-groups]`, and `^X`, `~X`, `>=X`, or an exact `X` in

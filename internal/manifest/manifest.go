@@ -194,56 +194,103 @@ type Raise struct {
 }
 
 var (
-	goRequires = regexp.MustCompile(`requires go >= ([0-9][0-9.]*)`)
+	goRequires = regexp.MustCompile(`(?m)^go: (\S+)@(\S+) requires go >= ([0-9][0-9.]*)`)
 	goUpgraded = regexp.MustCompile(`(?m)^go: upgraded (\S+) (\S+) => (\S+)$`)
 )
+
+// Held is a dependency whose newest release needs a newer Go than the
+// project's toolchain, so it stays where it is until the toolchain moves.
+type Held struct {
+	Name   string
+	Latest string
+	Needs  string
+}
+
+// goUpdates is the module@version list of every module with a newer release.
+var goUpdates = []string{"go", "list", "-m", "-u", "-f", "{{if and .Update (not .Main)}}{{.Path}}@{{.Update.Version}}{{end}}", "all"}
+
+// goGetLocal pins the toolchain, so a dependency that demands a newer Go
+// fails instead of switching toolchains and raising the go directive.
+func goGetLocal(targets []string) []string {
+	return append([]string{"env", "GOTOOLCHAIN=local", "go", "get"}, targets...)
+}
 
 // Upgrade moves every locked dependency to the newest release its declared
 // range allows. For Go, whose requires are the floors, the upgraded
 // modules come back as raises.
 //
-// A Go dependency can demand a newer toolchain than the go directive
-// names; `go get go@X` raises the directive (and fetches that toolchain
-// for the retry), so that one failure is retried once rather than holding
-// back every other module.
-func Upgrade(ctx context.Context, run Runner, p Project) ([]Raise, error) {
+// A runtime move is a migration, not an update, so Go never raises the go
+// directive: a module whose newest release needs a newer Go is held back
+// and returned, and every other module still moves.
+func Upgrade(ctx context.Context, run Runner, p Project) ([]Raise, []Held, error) {
 	if p.Tool != Go {
 		_, err := run(ctx, p.Dir, p.UpgradeCommand())
-		return nil, err
+		return nil, nil, err
 	}
-	out, err := run(ctx, p.Dir, p.UpgradeCommand())
+	out, err := run(ctx, p.Dir, goGetLocal([]string{"-u", "./..."}))
+	var held []Held
 	if err != nil {
-		ver := requiredGo(out + err.Error())
-		if ver == "" {
-			return nil, err
+		if len(goRequires.FindAllStringSubmatch(out+err.Error(), -1)) == 0 {
+			return nil, nil, err
 		}
-		if _, err := run(ctx, p.Dir, []string{"go", "get", "go@" + ver}); err != nil {
-			return nil, err
-		}
-		if out, err = run(ctx, p.Dir, p.UpgradeCommand()); err != nil {
-			return nil, err
+		if out, held, err = upgradeGoExcluding(ctx, run, p, out+err.Error()); err != nil {
+			return nil, nil, err
 		}
 	}
 	if _, err := run(ctx, p.Dir, []string{"go", "mod", "tidy"}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var raises []Raise
 	for _, m := range goUpgraded.FindAllStringSubmatch(out, -1) {
 		raises = append(raises, Raise{Name: m[1], Old: m[2], New: m[3]})
 	}
-	return raises, nil
+	return raises, held, nil
 }
 
-// requiredGo is the newest toolchain any "requires go >= X" line in a
-// failed `go get` asks for, or empty when the failure is something else.
-func requiredGo(out string) string {
-	best := ""
-	for _, m := range goRequires.FindAllStringSubmatch(out, -1) {
-		if v := strings.TrimRight(m[1], "."); best == "" || Compare(v, best) > 0 {
-			best = v
-		}
+// upgradeGoExcluding retries with explicit module@version targets, dropping
+// each module a failure names as needing a newer Go, until `go get` passes.
+func upgradeGoExcluding(ctx context.Context, run Runner, p Project, failure string) (string, []Held, error) {
+	listed, err := run(ctx, p.Dir, goUpdates)
+	if err != nil {
+		return "", nil, err
 	}
-	return best
+	targets := map[string]string{}
+	for _, t := range strings.Fields(listed) {
+		name, version, _ := strings.Cut(t, "@")
+		targets[name] = version
+	}
+	var held []Held
+	for {
+		dropped := false
+		for _, m := range goRequires.FindAllStringSubmatch(failure, -1) {
+			if _, ok := targets[m[1]]; !ok {
+				continue
+			}
+			held = append(held, Held{Name: m[1], Latest: m[2], Needs: m[3]})
+			delete(targets, m[1])
+			dropped = true
+		}
+		if !dropped {
+			return "", nil, fmt.Errorf("go get still fails after holding back %d module(s): %s", len(held), lastLines(failure, 10))
+		}
+		if len(targets) == 0 {
+			return "", held, nil
+		}
+		names := make([]string, 0, len(targets))
+		for name := range targets {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		argv := make([]string, len(names))
+		for i, name := range names {
+			argv[i] = name + "@" + targets[name]
+		}
+		out, err := run(ctx, p.Dir, goGetLocal(argv))
+		if err == nil {
+			return out, held, nil
+		}
+		failure = out + err.Error()
+	}
 }
 
 // Relock runs the project's relock command, a no-op for Go.

@@ -432,34 +432,42 @@ func (f *fakeRunner) run(_ context.Context, _ string, argv []string) (string, er
 	return f.answer(cmd)
 }
 
-func TestUpgradeGoRetriesToolchain(t *testing.T) {
-	attempts := 0
+func TestUpgradeGoHoldsBackModulesNeedingNewerGo(t *testing.T) {
+	const getLocal = "env GOTOOLCHAIN=local go get"
 	f := &fakeRunner{answer: func(cmd string) (string, error) {
-		if cmd != "go get -u ./..." {
-			return "", nil
+		switch cmd {
+		case getLocal + " -u ./...":
+			return "go: example.com/a@v1.2.0 requires go >= 1.23.1", errors.New("exit status 1")
+		case strings.Join(goUpdates, " "):
+			return "example.com/a@v1.2.0\nexample.com/b@v1.0.0\nexample.com/c@v0.2.0\n", nil
+		case getLocal + " example.com/b@v1.0.0 example.com/c@v0.2.0":
+			return "go: example.com/b@v1.0.0 requires go >= 1.24.0", errors.New("exit status 1")
+		case getLocal + " example.com/c@v0.2.0":
+			return "go: upgraded example.com/c v0.1.0 => v0.2.0\n", nil
 		}
-		attempts++
-		if attempts == 1 {
-			return "go: example.com/a@v1.2.0 requires go >= 1.23.1\ngo: example.com/b@v1.0.0 requires go >= 1.24.0", errors.New("exit status 1")
-		}
-		return "go: upgraded example.com/a v1.1.0 => v1.2.0\ngo: added example.com/c v0.1.0\n", nil
+		return "", nil
 	}}
-	raises, err := Upgrade(context.Background(), f.run, Project{Tool: Go})
+	raises, held, err := Upgrade(context.Background(), f.run, Project{Tool: Go})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantCalls := []string{"go get -u ./...", "go get go@1.24.0", "go get -u ./...", "go mod tidy"}
-	if !reflect.DeepEqual(f.calls, wantCalls) {
-		t.Errorf("calls = %v, want %v", f.calls, wantCalls)
-	}
-	if want := []Raise{{"example.com/a", "v1.1.0", "v1.2.0"}}; !reflect.DeepEqual(raises, want) {
+	if want := []Raise{{"example.com/c", "v0.1.0", "v0.2.0"}}; !reflect.DeepEqual(raises, want) {
 		t.Errorf("raises = %+v, want %+v", raises, want)
+	}
+	wantHeld := []Held{{"example.com/a", "v1.2.0", "1.23.1"}, {"example.com/b", "v1.0.0", "1.24.0"}}
+	if !reflect.DeepEqual(held, wantHeld) {
+		t.Errorf("held = %+v, want %+v", held, wantHeld)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "go get go@") {
+			t.Errorf("raised the go directive: %s", c)
+		}
 	}
 }
 
 func TestUpgradeGoFailsWithoutToolchainHint(t *testing.T) {
 	f := &fakeRunner{answer: func(string) (string, error) { return "network down", errors.New("exit status 1") }}
-	if _, err := Upgrade(context.Background(), f.run, Project{Tool: Go}); err == nil {
+	if _, _, err := Upgrade(context.Background(), f.run, Project{Tool: Go}); err == nil {
 		t.Fatal("err = nil, want the go get failure")
 	}
 	if len(f.calls) != 1 {
@@ -475,7 +483,7 @@ func TestUpgradeAndRelockCommands(t *testing.T) {
 	} {
 		f := &fakeRunner{}
 		p := Project{Tool: tool}
-		if _, err := Upgrade(context.Background(), f.run, p); err != nil {
+		if _, _, err := Upgrade(context.Background(), f.run, p); err != nil {
 			t.Fatal(err)
 		}
 		if err := Relock(context.Background(), f.run, p); err != nil {

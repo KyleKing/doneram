@@ -22,10 +22,19 @@ type pklManifestSummary struct {
 	Changed bool   `json:"changed"`
 	// Floors are the declared constraints raised, Go requires included.
 	Floors []pklFloorSummary `json:"floors,omitempty"`
+	// Held are Go modules whose newest release needs a newer Go than the
+	// project's go directive.
+	Held []pklHeldSummary `json:"held,omitempty"`
 	// Command is what to run by hand when the package manager is not
 	// installed here.
 	Command string `json:"command,omitempty"`
 	Error   string `json:"error,omitempty"`
+}
+
+type pklHeldSummary struct {
+	Name   string `json:"name"`
+	Latest string `json:"latest"`
+	Needs  string `json:"needs"`
 }
 
 type pklFloorSummary struct {
@@ -209,7 +218,11 @@ func syncManifests(ctx context.Context, out report, baseDir string, projects []m
 			continue
 		}
 		before := p.Fingerprint()
-		raises, err := syncProject(ctx, p)
+		raises, held, err := syncProject(ctx, p)
+		for _, h := range held {
+			s.Held = append(s.Held, pklHeldSummary{Name: h.Name, Latest: h.Latest, Needs: h.Needs})
+			out.printf("  held %s at its current release: %s needs go >= %s\n", h.Name, h.Latest, h.Needs)
+		}
 		file := relPath(baseDir, filepath.Join(p.Dir, p.Manifest))
 		for _, r := range raises {
 			s.Floors = append(s.Floors, pklFloorSummary{File: file, Name: r.Name, Old: r.Old, New: r.New})
@@ -226,24 +239,43 @@ func syncManifests(ctx context.Context, out report, baseDir string, projects []m
 	return summaries, failures
 }
 
-func syncProject(ctx context.Context, p manifest.Project) ([]manifest.Raise, error) {
-	raises, err := manifest.Upgrade(ctx, manifest.Exec, p)
+func syncProject(ctx context.Context, p manifest.Project) ([]manifest.Raise, []manifest.Held, error) {
+	raises, held, err := manifest.Upgrade(ctx, manifest.Exec, p)
 	if err != nil {
-		return raises, err
+		return raises, held, err
 	}
 	floors, err := p.SyncFloors()
 	if err != nil {
-		return raises, err
+		return raises, held, err
 	}
 	if len(floors) > 0 {
 		if err := manifest.Relock(ctx, manifest.Exec, p); err != nil {
-			return append(raises, floors...), err
+			return append(raises, floors...), held, err
 		}
 	}
-	return append(raises, floors...), nil
+	return append(raises, floors...), held, nil
+}
+
+func writeHeldSection(body *strings.Builder, manifests []pklManifestSummary) {
+	var rows []string
+	for _, m := range manifests {
+		for _, h := range m.Held {
+			rows = append(rows, fmt.Sprintf("| `%s` | `%s` | `%s` | go >= %s |\n", m.Dir, h.Name, h.Latest, h.Needs))
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	body.WriteString("\n### Held for a newer Go\n\n")
+	body.WriteString("These releases need a newer Go than the `go` directive names. Raising the directive is a runtime migration, so they stay put until it moves.\n\n")
+	body.WriteString("| Module dir | Module | Newest | Needs |\n| --- | --- | --- | --- |\n")
+	for _, r := range rows {
+		body.WriteString(r)
+	}
 }
 
 func writeManifestSection(body *strings.Builder, manifests []pklManifestSummary) {
+	defer writeHeldSection(body, manifests)
 	var relocked []string
 	var floors []pklFloorSummary
 	for _, m := range manifests {
