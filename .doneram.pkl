@@ -8,8 +8,8 @@
 // run. A pattern that silently stops matching is how a pin goes stale
 // unnoticed.
 
-amends "package://github.com/kyleking/doneram/releases/download/v3.2.3/doneram@3.2.3#/Config.pkl"
-import "package://github.com/kyleking/doneram/releases/download/v3.2.3/doneram@3.2.3#/Config.pkl"
+amends "package://github.com/kyleking/doneram/releases/download/v3.2.4/doneram@3.2.4#/Config.pkl"
+import "package://github.com/kyleking/doneram/releases/download/v3.2.4/doneram@3.2.4#/Config.pkl"
 
 local ciYml = ".github/workflows/ci.yml"
 local bumpYml = ".github/workflows/bump_version.yml"
