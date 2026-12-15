@@ -1,3 +1,9 @@
+## v3.2.3 (2026-12-15)
+
+### Fix
+
+- **manifest**: hold back Go modules that need a newer go instead of raising the directive
+
 ## v3.2.2 (2026-12-02)
 
 ### Fix
